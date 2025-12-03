@@ -1,0 +1,427 @@
+---
+title: "Apresentação Causal"
+author:
+  - Beatriz Varejão
+  - Bruno Morbin
+  - Caio Febroni
+  - Guilherme Gomes
+  - Guilherme Marthe
+lang: pt-BR
+language:
+  crossref-fig-title: "Figura"
+  crossref-tbl-title: "Tabela"
+  crossref-eq-title: "Equação"
+format:
+  beamer:
+    colorlinks: false
+    linkcolor: blue
+    aspectratio: 1610
+    df-print: kable
+    theme: Madrid
+    slide-level: 2
+    header-includes: |
+      \usepackage{tabularray}
+      \usepackage{tikz}
+      \usepackage{float}
+      \usepackage{graphicx}
+      \usepackage{codehigh}
+      \usepackage[normalem]{ulem}
+      \UseTblrLibrary{booktabs}
+      \UseTblrLibrary{siunitx}
+---
+
+## Grafos
+
+```{=latex}
+\begin{center}
+\begin{tikzpicture}[scale=2, node distance=2cm]
+\node[minimum size=0.6cm] (Ambobs) at (0, 1.5) {Ambiente};
+\node[minimum size=0.6cm] (Uobs) at (-1, 0.5) {$U$};
+\node[minimum size=0.6cm] (Aobs) at (0, 0.5) {$A$};
+\node[minimum size=0.6cm] (Xobs) at (1, 0.5) {$X$};
+\node[minimum size=0.6cm] (Yobs) at (1, -0.5) {$Y$};
+\node[minimum size=0.6cm] (Lambdaobs) at (-1, -0.5) {$\lambda$};
+
+\draw  (Ambobs) to (Uobs);
+\draw [->] (Ambobs) edge (Xobs);
+\draw [->] (Uobs) edge (Yobs);
+\draw [->] (Xobs) edge (Yobs);
+\draw [->] (Uobs) edge (Lambdaobs);
+\draw [->] (Yobs) edge (Lambdaobs);
+\draw [->] (Uobs) edge (Aobs);
+\draw [->] (Xobs) edge (Aobs);
+\draw [->] (Aobs) edge (Lambdaobs);
+\draw [->] (Aobs) edge (Yobs);
+\end{tikzpicture}
+\end{center}
+```
+
+## Grafo Esturtural
+
+```{=latex}
+\begin{center}
+\begin{tikzpicture}[scale=2, node distance=2cm]
+% Original nodes (same location)
+\node[minimum size=0.6cm] (Ambobs) at (0, 1.5) {Ambiente};
+\node[minimum size=0.6cm] (Uobs) at (-1, 0.5) {$U$};
+\node[minimum size=0.6cm] (Aobs) at (0, 0.5) {$A$};
+\node[minimum size=0.6cm] (Xobs) at (1, 0.5) {$X$};
+\node[minimum size=0.6cm] (Yobs) at (1, -0.5) {$Y$};
+\node[minimum size=0.6cm] (Lambdaobs) at (-1, -0.5) {$\lambda$};
+
+% Error variables (Step 3: Introduce noise)
+\node[minimum size=0.4cm] (VU) at (-1.7, 0.5) {$V_U$};
+\node[minimum size=0.4cm] (VA) at (0, 1) {$V_A$};
+\node[minimum size=0.4cm] (VX) at (1.7, 0.5) {$V_X$};
+\node[minimum size=0.4cm] (VY) at (1.7, -0.5) {$V_Y$};
+\node[minimum size=0.4cm] (VLambda) at (-1.7, -0.5) {$V_\lambda$};
+
+% Arrows from error variables to main variables
+\draw [->] (VU) edge (Uobs);
+\draw [->] (VA) edge (Aobs);
+\draw [->] (VX) edge (Xobs);
+\draw [->] (VY) edge (Yobs);
+\draw [->] (VLambda) edge (Lambdaobs);
+
+% Original causal structure
+\draw [->] (Ambobs) edge (Uobs);
+\draw [->] (Ambobs) edge (Xobs);
+\draw [->] (Uobs) edge (Yobs);
+\draw [->] (Xobs) edge (Yobs);
+\draw [->] (Uobs) edge (Lambdaobs);
+\draw [->] (Yobs) edge (Lambdaobs);
+\draw [->] (Uobs) edge (Aobs);
+\draw [->] (Xobs) edge (Aobs);
+\draw [->] (Aobs) edge (Lambdaobs);
+\draw [->] (Aobs) edge (Yobs);
+
+
+\end{tikzpicture}
+\end{center}
+```
+
+## POM HERE
+
+```{=latex}
+\begin{center}
+\begin{tikzpicture}[scale=1.7, node distance=1.3cm]
+\pgfmathsetmacro{\yoffset}{2}
+\pgfmathsetmacro{\xoffset}{2}
+\pgfmathsetmacro{\yforv}{-1}
+
+% Observed world (now on top)
+\node[minimum size=0.4cm] (Ambobs) at (0, 1) {Ambiente};
+\node[minimum size=0.4cm] (Uobs) at (-1, 0.5) {$U$};
+\node[minimum size=0.4cm] (Aobs) at (0, 0.5) {$A$};
+\node[minimum size=0.4cm] (Xobs) at (1, 0.5) {$X$};
+\node[minimum size=0.4cm] (Yobs) at (1, -0.5) {$Y$};
+\node[minimum size=0.4cm] (Lambdaobs) at (-1, -0.5) {$\lambda$};
+
+% A=1 (now on bottom)
+\node[minimum size=0.4cm] (Amb1) at (0-\xoffset, -1-\yoffset) {Ambiente$_{A=1}$};
+\node[minimum size=0.4cm] (U1) at (-1-\xoffset, 0.5-\yoffset) {$U_{A=1}$};
+\node[minimum size=0.4cm] (A1) at (0-\xoffset, 0.5-\yoffset) {$A_{A=1}=1$};
+\node[minimum size=0.4cm] (X1) at (1-\xoffset, 0.5-\yoffset) {$X_{A=1}$};
+\node[minimum size=0.4cm] (Y1) at (1-\xoffset, -0.5-\yoffset) {$Y_{A=1}$};
+\node[minimum size=0.4cm] (Lambda1) at (-1-\xoffset, -0.5-\yoffset) {$\lambda_{A=1}$};
+
+% A=0 world
+\node[minimum size=0.4cm] (Amb0) at (0+\xoffset, -1-\yoffset) {Ambiente$_{A=0}$};
+\node[minimum size=0.4cm] (U0) at (-1+\xoffset, 0.5-\yoffset) {$U_{A=0}$};
+\node[minimum size=0.4cm] (A0) at (0+\xoffset, 0.5-\yoffset) {$A_{A=0}=0$};
+\node[minimum size=0.4cm] (X0) at (1+\xoffset, 0.5-\yoffset) {$X_{A=0}$};
+\node[minimum size=0.4cm] (Y0) at (1+\xoffset, -0.5-\yoffset) {$Y_{A=0}$};
+\node[minimum size=0.4cm] (Lambda0) at (-1+\xoffset, -0.5-\yoffset) {$\lambda_{A=0}$};
+
+% Error variables (unchanged names)
+\node[minimum size=0.2cm] (VU) at (-2.5, \yforv) {$V_U$};
+\node[minimum size=0.2cm] (VLambda) at (-1.7, \yforv) {$V_\lambda$};
+\node[minimum size=0.2cm] (VA) at (0, \yforv) {$V_A$};
+\node[minimum size=0.2cm] (VX) at (2.5, \yforv) {$V_X$};
+\node[minimum size=0.2cm] (VY) at (1.7, \yforv) {$V_Y$};
+
+% Arrows from error variables to observed world
+\draw [->] (VU) edge (Uobs);
+\draw [->] (VA) edge (Aobs);
+\draw [->] (VX) edge (Xobs);
+\draw [->] (VY) edge (Yobs);
+\draw [->] (VLambda) edge (Lambdaobs);
+
+% Arrows from error variables to A=1 world
+\draw [->] (VU) edge (U1);
+\draw [->] (VX) edge (X1);
+\draw [->] (VY) edge (Y1);
+\draw [->] (VLambda) edge (Lambda1);
+
+% Arrows from error variables to A=0 world
+\draw [->] (VU) edge (U0);
+\draw [->] (VX) edge (X0);
+\draw [->] (VY) edge (Y0);
+\draw [->] (VLambda) edge (Lambda0);
+
+% Observed world causal structure
+\draw [->] (Ambobs) edge (Uobs);
+\draw [->] (Ambobs) edge (Xobs);
+\draw [->] (Uobs) edge (Yobs);
+\draw [->] (Xobs) edge (Yobs);
+\draw [->] (Uobs) edge (Lambdaobs);
+\draw [->] (Yobs) edge (Lambdaobs);
+\draw [->] (Uobs) edge (Aobs);
+\draw [->] (Xobs) edge (Aobs);
+\draw [->] (Aobs) edge (Lambdaobs);
+\draw [->] (Aobs) edge (Yobs);
+
+% A=1 world causal structure
+\draw [->] (Amb1) edge (U1);
+\draw [->] (Amb1) edge (X1);
+\draw [->] (U1) edge (Y1);
+\draw [->] (X1) edge (Y1);
+\draw [->] (U1) edge (Lambda1);
+\draw [->] (Y1) edge (Lambda1);
+\draw [->] (A1) edge (Lambda1);
+\draw [->] (A1) edge (Y1);
+
+% A=0 world causal structure
+\draw [->] (Amb0) edge (U0);
+\draw [->] (Amb0) edge (X0);
+\draw [->] (U0) edge (Y0);
+\draw [->] (X0) edge (Y0);
+\draw [->] (U0) edge (Lambda0);
+\draw [->] (Y0) edge (Lambda0);
+\draw [->] (A0) edge (Lambda0);
+\draw [->] (A0) edge (Y0);
+\end{tikzpicture}
+\end{center}
+```
+
+
+# stuff
+
+## POM
+```{=latex}
+\begin{center}
+\begin{tikzpicture}[scale=1.0, node distance=1.5cm]
+% Shared noise variables (top, center)
+\node[minimum size=0.3cm] (UX) at (2, 3) {\(U_X\)};
+\node[minimum size=0.3cm] (UA) at (2, 2.2) {\(U_A\)};
+\node[minimum size=0.3cm] (UY) at (2, 1.4) {\(U_Y\)};
+\node[minimum size=0.3cm] (UN) at (2, 0.6) {\(U_\lambda\)};
+
+% Left scenario: do(A=0)
+\node[minimum size=0.5cm] (X0) at (-2, 0) {\(X_{A=0}\)};
+\node[minimum size=0.5cm] (A0) at (-2, -1.2) {\(A_{A=0}=0\)};
+\node[minimum size=0.5cm] (Y0) at (0, -1.2) {\(Y_{A=0}\)};
+\node[minimum size=0.5cm] (N0) at (0, -2.5) {\(\lambda_{A=0}\)};
+
+% Right scenario: do(A=1)
+\node[minimum size=0.5cm] (X1) at (8, 0) {\(X_{A=1}\)};
+\node[minimum size=0.5cm] (A1) at (8, -1.2) {\(A_{A=1}=1\)};
+\node[minimum size=0.5cm] (Y1) at (6, -1.2) {\(Y_{A=1}\)};
+\node[minimum size=0.5cm] (N1) at (8, -2.5) {\(\lambda_{A=1}\)};
+
+% Shared noise to all scenarios (curved for clarity)
+\draw [->, bend right=20] (UX) edge (X0);
+\draw [->, bend left=20] (UX) edge (X1);
+\draw [->, bend right=25] (UA) edge (A0);
+\draw [->, bend left=25] (UA) edge (A1);
+\draw [->, bend right=20] (UY) edge (Y0);
+\draw [->, bend left=20] (UY) edge (Y1);
+\draw [->, bend left=20] (UN) edge (N0);
+\draw [->, bend right=20] (UN) edge (N1);
+
+% Left scenario (A=0) causal structure
+\draw [->] (X0) edge (A0);
+\draw [->] (X0) edge (Y0);
+\draw [->, bend right=100] (X0) to (N0);
+\draw [->, line width=1.5pt] (A0) edge (Y0);
+\draw [->, bend right=45] (A0) edge (N0);
+\draw [->] (Y0) edge (N0);
+
+% Right scenario (A=1) causal structure
+\draw [->] (X1) edge (A1);
+\draw [->] (X1) edge (Y1);
+\draw [->, bend left=60] (X1) to (N1);
+\draw [->, line width=1.5pt] (A1) edge (Y1);
+\draw [->] (A1) edge (N1);
+\draw [->] (Y1) edge (N1);
+
+\end{tikzpicture}
+\end{center}
+```
+
+## POM
+```{=latex}
+\begin{center}
+\begin{tikzpicture}[scale=.8, node distance=1.5cm]
+
+% Observed world (top)
+\node[minimum size=0.5cm] (Xobs) at (2, 2.5) {\(X\)};
+\node[minimum size=0.5cm] (Aobs) at (2, 3.8) {\(A\)};
+\node[minimum size=0.5cm] (Yobs) at (4, 3.8) {\(Y\)};
+\node[minimum size=0.5cm] (Nobs) at (4, 2.5) {\(\lambda\)};
+
+% Shared noise variables (middle)
+\node[minimum size=0.3cm] (UX) at (2, 1) {\(U_X\)};
+\node[minimum size=0.3cm] (UA) at (2, 0.2) {\(U_A\)};
+\node[minimum size=0.3cm] (UY) at (2, -0.6) {\(U_Y\)};
+\node[minimum size=0.3cm] (UN) at (2, -1.4) {\(U_\lambda\)};
+
+% Left scenario: do(A=0)
+\node[minimum size=0.5cm] (X0) at (-2, -2) {\(X_{A=0}\)};
+\node[minimum size=0.5cm] (A0) at (-2, -3.2) {\(A_{A=0}=0\)};
+\node[minimum size=0.5cm] (Y0) at (0, -3.2) {\(Y_{A=0}\)};
+\node[minimum size=0.5cm] (N0) at (0, -4.5) {\(\lambda_{A=0}\)};
+
+% Right scenario: do(A=1)
+\node[minimum size=0.5cm] (X1) at (8, -2) {\(X_{A=1}\)};
+\node[minimum size=0.5cm] (A1) at (8, -3.2) {\(A_{A=1}=1\)};
+\node[minimum size=0.5cm] (Y1) at (6, -3.2) {\(Y_{A=1}\)};
+\node[minimum size=0.5cm] (N1) at (8, -4.5) {\(\lambda_{A=1}\)};
+
+% Observed world to noise
+\draw [->, bend left=15] (UX) edge (Xobs);
+\draw [->, bend right=15] (UY) edge (Yobs);
+\draw [->, bend right=15] (UN) edge (Nobs);
+
+% Observed world causal structure
+\draw [->, line width=1.5pt] (Aobs) edge (Yobs);
+\draw [->, bend right=45] (Aobs) edge (Nobs);
+\draw [->] (Xobs) edge (Aobs);
+\draw [->] (Xobs) edge (Yobs);
+\draw [->, bend right=100] (Xobs) to (Nobs);
+\draw [->] (Yobs) edge (Nobs);
+
+% Shared noise to left scenario
+\draw [->, bend right=20] (UX) edge (X0);
+\draw [->, bend right=20] (UY) edge (Y0);
+\draw [->, bend left=20] (UN) edge (N0);
+
+% Shared noise to right scenario
+\draw [->, bend left=20] (UX) edge (X1);
+\draw [->, bend left=25] (UA) edge (A1);
+\draw [->, bend left=20] (UY) edge (Y1);
+\draw [->, bend right=20] (UN) edge (N1);
+
+% Left scenario (A=0) causal structure
+\draw [->] (X0) edge (A0);
+\draw [->] (X0) edge (Y0);
+\draw [->, bend right=100] (X0) to (N0);
+\draw [->, line width=1.5pt] (A0) edge (Y0);
+\draw [->, bend right=45] (A0) edge (N0);
+\draw [->] (Y0) edge (N0);
+
+% Right scenario (A=1) causal structure
+\draw [->] (X1) edge (A1);
+\draw [->] (X1) edge (Y1);
+\draw [->, bend left=60] (X1) to (N1);
+\draw [->, line width=1.5pt] (A1) edge (Y1);
+\draw [->] (A1) edge (N1);
+\draw [->] (Y1) edge (N1);
+
+\end{tikzpicture}
+\end{center}
+```
+
+
+## Daggity 
+
+
+```{r}
+
+library(dagitty)
+
+grafo <- dagitty((" dag {
+A [exposure]
+A_A0
+A_A1
+Ambiente
+Ambiente_A0
+Ambiente_A1
+Lambda
+Lambda_A0
+Lambda_A1
+U [latent]
+U_A0
+U_A1
+V_A 
+V_Lambda
+V_U
+V_X
+V_Y
+X 
+X_A0
+X_A1
+Y [outcome]
+Y_A0 
+Y_A1 
+A -> Lambda
+A -> Y
+A_A0 -> Lambda_A0
+A_A0 -> Y_A0
+A_A1 -> Lambda_A1
+A_A1 -> Y_A1
+Ambiente -> U
+Ambiente -> X
+Ambiente_A0 -> U_A0
+Ambiente_A0 -> X_A0
+Ambiente_A1 -> U_A1
+Ambiente_A1 -> X_A1
+U -> A
+U -> Lambda
+U -> Y
+U_A0 -> A_A0
+U_A0 -> Lambda_A0
+U_A0 -> Y_A0
+U_A1 -> A_A1
+U_A1 -> Lambda_A1
+U_A1 -> Y_A1
+V_A -> A
+V_A -> A_A0
+V_A -> A_A1
+V_Lambda -> Lambda
+V_Lambda -> Lambda_A0
+V_Lambda -> Lambda_A1
+V_U -> U
+V_U -> U_A0
+V_U -> U_A1
+V_X -> X
+V_X -> X_A0
+V_X -> X_A1
+V_Y -> Y
+V_Y -> Y_A0
+V_Y -> Y_A1
+X -> A
+X -> Y
+X_A0 -> A_A0
+X_A0 -> Y_A0
+X_A1 -> A_A1
+X_A1 -> Y_A1
+Y -> Lambda
+Y_A0 -> Lambda_A0
+Y_A1 -> Lambda_A1
+} "))
+```
+
+```{r}
+adjustmentSets(grafo)
+```
+
+
+```{r}
+
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

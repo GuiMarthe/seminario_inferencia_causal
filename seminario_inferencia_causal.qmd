@@ -1,0 +1,929 @@
+---
+title: "seminario_inferencia_causal"
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r}
+library(tidyverse)
+
+
+theme_poisson <- function() {
+  theme_minimal() +
+  theme(
+    aspect.ratio = 1,
+    panel.grid = element_blank(),
+    panel.background = element_rect(fill = "#fafafa", color = NA),
+    plot.background = element_rect(fill = "white", color = NA),
+    axis.line = element_line(color = "#333333", linewidth = 0.3),
+    axis.text = element_text(size = 10, color = "#666666"),
+    axis.title = element_text(size = 11, color = "#333333", face = "bold"),
+    plot.title = element_text(size = 13, face = "bold", hjust = 0.5, margin = margin(b = 10))
+  )
+}
+theme_set(theme_poisson())
+```
+
+
+## Simulação de um processo de Poisson Homogenio
+
+
+
+B = [0, 4]^2
+
+```{r}
+lambda = 3
+
+vol_B = 4^2
+
+N_B = rpois(1, lambda * vol_B)
+
+x = runif(N_B, 0,4)
+y = runif(N_B, 0,4)
+
+tibble(x, y) |> 
+  ggplot(aes(x, y)) + 
+  geom_point()
+
+
+```
+
+## Simulação de um processo de poisson não homogêneo (Lewis-Ogata)
+
+```{r}
+lambda = function(x, y) 750*exp(-5*y)/(1-exp(-5))
+lambda = function(x, y) 1
+
+lambda = function(x, y) 40 * sin(x) * cos(y)  # oscillating pattern
+
+
+lambda = function(x, y) {
+  50 * (1 + 10*x*(4-x) * y*(4-y) / 16)
+}
+
+lambda = function(x, y) 100 / (1 + pmin(x, 4-x, y, 4-y)^2)
+
+
+lambda = function(x, y) {
+  edge_dist <- pmin(x, 4-x, y, 4-y)  # distance to nearest edge
+  100 * exp(-2 * edge_dist)
+}
+
+
+lambda = function(x, y) {
+  # Distance to each edge, but only if you're aligned with it
+  left_coast <- ifelse(y >= 0.5 & y <= 3.5, abs(x - 0.5), Inf)
+  right_coast <- ifelse(y >= 0.5 & y <= 3.5, abs(x - 3.5), Inf)
+  bottom_coast <- ifelse(x >= 0.5 & x <= 3.5, abs(y - 0.5), Inf)
+  top_coast <- ifelse(x >= 0.5 & x <= 3.5, abs(y - 3.5), Inf)
+  
+  dist_to_coast <- pmin(left_coast, right_coast, bottom_coast, top_coast)
+  
+  ifelse(dist_to_coast < 0.15, 100, 0.1)
+}
+
+lambda = function(x, y) {
+  left_coast <- ifelse(y >= 0.5 & y <= 3.5, abs(x - 0.5), Inf)
+  right_coast <- ifelse(y >= 0.5 & y <= 3.5, abs(x - 3.5), Inf)
+  bottom_coast <- ifelse(x >= 0.5 & x <= 3.5, abs(y - 0.5), Inf)
+  top_coast <- ifelse(x >= 0.5 & x <= 3.5, abs(y - 3.5), Inf)
+  
+  dist_to_coast <- pmin(left_coast, right_coast, bottom_coast, top_coast)
+  
+  # Add peaks along the coast
+  intensity <- 100 + 
+    350 * exp(-((x-1)^2 + (y-0.5)^2)/0.3) +  # peak at bottom-left area
+    0.0008 * exp(-((x-3.5)^2 + (y-2)^2)/0.3)     # peak at right-center area
+  
+  ifelse(dist_to_coast < 0.15, intensity, 0.1)
+}
+
+(lambda_star <- -optim(c(1, 0.5),    # Start on bottom coast near the peak!
+                      function(p) -lambda(p[1], p[2]), 
+                      method = "L-BFGS-B",
+                      lower = c(0.35, 0.35),
+                      upper = c(3.65, 3.65))$value)
+
+
+vol_B = 4^2
+
+N_B_star = rpois(1, lambda_star * 16)
+
+x = runif(N_B_star, 0,4)
+y = runif(N_B_star, 0,4)
+probs = lambda(x,y)/lambda_star
+random = runif(N_B_star)
+
+tibble(x, y) |> 
+  filter(probs >= random) |> 
+  ggplot(aes(x, y)) + 
+  geom_point()
+
+
+
+
+```
+
+
+
+
+
+```{r}
+expand_grid(x = seq(0, 4, by=0.1), y = seq(0, 4, by=0.1)) |>
+  mutate(intensity = lambda(x, y)/lambda_star) |>
+  ggplot(aes(x, y, fill = intensity)) +
+  geom_tile() +
+  scale_fill_viridis_c() +
+  labs(title = "Intensity function")
+```
+
+
+## Processos Gaussianos Sobre o grid 
+
+```{r}
+library(mvtnorm)
+
+resolution <- 0.2
+grid <- expand_grid(
+  x = seq(0, 4, by = resolution),
+  y = seq(0, 4, by = resolution)
+)
+
+grid
+
+matern <- function(d, phi, kappa) {
+  t1 = 1/(2^(kappa - 1) * gamma(kappa)) 
+  t2 = (( d/phi)^kappa)
+  
+  t3 = besselK(d/phi, nu = kappa)
+  
+  r = t1*t2*t3
+  
+  r[d == 0] <- 1 
+  
+  r
+}
+```
+
+
+```{r}
+grid
+D <- as.matrix(dist(grid[, 1:2]))
+
+# Covariance matrix with Matérn correlation
+phi <-     # range parameter
+kappa <- .5 # smoothness
+sigma2 <- 1     # variance
+
+Sigma <- sigma2 * matern(D, phi, kappa)
+diag(Sigma) <- diag(Sigma) + 0.05
+
+z <- as.vector(rmvnorm(1, sigma = Sigma))
+grid$z_obs <- z
+
+
+# Visualize
+ggplot(grid, aes(x, y, fill = z_obs)) +
+  geom_tile() +
+  scale_fill_viridis_c() +
+  coord_equal() +
+  labs(title = "Gaussian Process with Matérn Correlation")
+```
+
+```{r}
+theoretical <- tibble(
+  dist_class = seq(0, 5, by = 0.1)
+) %>%
+  mutate(
+    correlation = matern(dist_class, phi, kappa),
+    gamma_theory = sigma2 * (1 - correlation)
+  )
+
+```
+
+
+```{r}
+n_sims <- 20
+
+all_semivarios <- list()
+
+for(sim in 1:n_sims) {
+  z <- as.vector(rmvnorm(1, sigma = Sigma))
+  grid$z <- z
+  
+  semivario <- expand_grid(i = 1:nrow(grid), j = 1:nrow(grid)) |> 
+    filter(i < j) |> 
+    mutate(
+      distance = sqrt((grid$x[i] - grid$x[j])^2 + (grid$y[i] - grid$y[j])^2),
+      z_diff_sq = (grid$z[i] - grid$z[j])^2,
+      dist_class = round(distance, 1)
+    ) |> 
+    group_by(dist_class) |> 
+    summarise(
+      gamma = 0.5 * mean(z_diff_sq),
+      .groups = 'drop'
+    ) |> 
+    mutate(sim = sim)
+  
+  all_semivarios[[sim]] <- semivario
+}
+
+# Calculate quantiles at each distance
+empirical_band <- bind_rows(all_semivarios) |>
+  group_by(dist_class) |>
+  summarise(
+    gamma_mean = mean(gamma),
+    gamma_lower = quantile(gamma, 0.05),
+    gamma_upper = quantile(gamma, 0.95),
+    .groups = 'drop'
+  )
+
+# Plot with band
+
+
+
+
+expand_grid(i = 1:nrow(grid), j = 1:nrow(grid)) |> 
+  filter(i < j) |> 
+    mutate(
+    x_i = grid$x[i],
+    y_i = grid$y[i],
+    z_i = grid$z_obs[i],
+    x_j = grid$x[j],
+    y_j = grid$y[j],
+    z_j = grid$z_obs[j],
+    distance = sqrt((x_i - x_j)^2 + (y_i - y_j)^2),
+    z_diff_sq = (z_i - z_j)^2,
+    dist_class = round(distance, 1)
+  ) |> 
+  group_by(dist_class) |> 
+  summarise(
+    gamma_obs = 0.5 * mean(z_diff_sq),
+    n_pairs = n(),
+    .groups = 'drop'
+  ) |> 
+  filter(n_pairs > 150) |> 
+ggplot(aes(dist_class, gamma_obs)) +
+  geom_point(size = 3) +
+  geom_line() +
+  geom_line(data = theoretical, aes(dist_class, gamma_theory), color = "red", size = 1) +
+  geom_ribbon(data = empirical_band, aes(ymin = gamma_lower, ymax = gamma_upper), y = NA, alpha = 0.3, fill = "blue") +
+  labs(x = "Distance (h)", y = "Semivariance γ(h)", title = "Empirical Semivariogram with 90% Band") +
+  theme_minimal()
+```
+
+## Inserindo covariáveis
+
+```{r}
+
+phi <- 1     # range parameter
+kappa <- .5 # smoothness
+sigma2 <- 1     # variance
+
+grid <- expand_grid(
+  x = seq(0, 4, by = resolution),
+  y = seq(0, 4, by = resolution)
+) %>%
+  mutate(
+    # Add two peaks via the mean function
+    peak1 = 6 * exp(-((x - 1)^2 + (y - 0.5)^2) / 0.2),
+    peak2 = 8 * exp(-((x - 3.4)^2 + (y - 2)^2) / 0.3),
+    mean_z = peak1 + peak2  # Deterministic peaks
+  )
+
+# Simulate spatial residuals
+D <- as.matrix(dist(grid[, 1:2]))
+Sigma <- sigma2 * matern(D, phi, kappa)
+residuals <- as.vector(rmvnorm(1, sigma = Sigma))
+
+# Combine: peaks + spatial structure
+grid$z <- grid$mean_z + residuals
+
+# Visualize
+ggplot(grid, aes(x, y, fill = z)) +
+  geom_tile() +
+  scale_fill_viridis_c() +
+  coord_equal()
+```
+
+## Amostragem preferencial
+
+
+### Baseada no próprio grid
+
+```{r}
+
+phi <- 1
+kappa <- .5
+sigma2 <- 1
+alpha = 1
+beta = 2
+
+grid <- expand_grid(
+  x = seq(0, 4, by = resolution),
+  y = seq(0, 4, by = resolution)
+) %>%
+  mutate(
+    peak1 = 6 * exp(-((x - 1)^2 + (y - 0.5)^2) / 0.2),
+    peak2 = 8 * exp(-((x - 3.4)^2 + (y - 2)^2) / 0.3),
+    mean_z = peak1 + peak2
+  )
+
+D <- as.matrix(dist(grid[, 1:2]))
+Sigma <- sigma2 * matern(D, phi, kappa)
+residuals <- as.vector(rmvnorm(1, sigma = Sigma))
+grid$S <- residuals
+grid$z <- grid$mean_z + residuals
+grid$lambda <- exp(alpha + beta * grid$z)
+
+n_desired <- 100
+sampled_points <- grid %>%
+  slice_sample(n = n_desired, weight_by = lambda, replace = FALSE) %>%
+  select(x, y)
+
+ggplot(grid, aes(x, y, fill = z)) +
+  geom_tile() +
+  scale_fill_viridis_c() +
+  geom_point(data = sampled_points, aes(x = x, y = y), shape = 4, size = 3, color = "red", inherit.aes = FALSE) +
+  coord_equal() +
+  labs(title = "Gaussian Process with Preferential Sampling")
+```
+### Baseada no Lewis-Ogata
+
+```{r}
+
+
+# Parameters
+phi <- 1
+kappa <- .5
+sigma2 <- 1
+alpha = 3
+resolution = 0.1
+beta = resolution
+
+
+# Create grid with deterministic mean
+grid <- expand_grid(
+  x = seq(0, 4, by = resolution),
+  y = seq(0, 4, by = resolution)
+) %>%
+  mutate(
+    peak1 = 8 * exp(-((x - 1)^2 + (y - 0.5)^2) / 0.2),
+    peak2 = 8 * exp(-((x - 3.4)^2 + (y - 2)^2) / 0.3),
+    mean_z = peak1 + peak2
+  )
+
+# Simulate Gaussian process spatial structure
+D <- as.matrix(dist(grid[, 1:2]))
+Sigma <- sigma2 * matern(D, phi, kappa)
+residuals <- as.vector(rmvnorm(1, sigma = Sigma))
+grid$z <- grid$mean_z + residuals
+
+# Define intensity function based on complete process
+grid$lambda <- exp(alpha + beta * grid$z)
+lambda_star <- max(grid$lambda)
+
+# Lewis-Ogata thinning
+vol_B <- 4^2
+N_B_star <- rpois(1, lambda_star * vol_B)
+
+x_uniform <- runif(N_B_star, 0, 4)
+y_uniform <- runif(N_B_star, 0, 4)
+
+# Find nearest grid point and thin
+dist_mat <- sqrt(outer(x_uniform, grid$x, `-`)^2 + outer(y_uniform, grid$y, `-`)^2)
+nearest_idx <- apply(dist_mat, 1, which.min)
+
+sampled_points <- tibble(x = x_uniform, y = y_uniform) %>%
+  mutate(
+    lambda_at_point = grid$lambda[nearest_idx],
+    prob = lambda_at_point / lambda_star,
+    random = runif(n()),
+    keep = prob >= random
+  ) %>%
+  filter(keep) %>%
+  select(x, y)
+
+# Plot
+ggplot(grid, aes(x, y, fill = z)) +
+  geom_tile() +
+  geom_point(data = sampled_points, aes(x = x, y = y), shape = 4, size = 3, color = "red", inherit.aes = FALSE) +
+  coord_equal() +
+  labs(title = "Gaussian Process with Preferential Sampling", caption = paste("Total points sampled:", nrow(sampled_points)))
+```
+
+### Introdução do problema (Gui)
+### As variáveis (GUI)
+Covariáveis (p = 7)
+- Distância à costa (km)
+- Profundidade (m)
+- Clorofila-a média (2002–2009, mg/m³)
+- Temperatura mínima da superfície do mar (2002–2009, °C)
+- Densidade populacional humana em raio de 100 km (2000)
+- Distância aos mercados mais próximos (km)
+- Tipo de habitat (recifes de coral ou rochosos)
+A resposta: quantidade de peixes observados
+E a noção de amostragem como aleatória
+
+### Os Grafos possíveis (Gui e Bruno)
+
+### Bla bla bla sobre Geoespacial (Gui)
+
+- amostragem via processo poisson
+  - homogeneo
+  - não homogeneo
+  - cox
+- modelagem de resposta geoespacial
+  - Processo Gaussiano
+  
+### modelo do artigo (GUI)
+- viés vem de onde?
+
+### Identificação Causal (Bruno)
+- Viés de ignorar a Amostragem preferencial
+- pq o modelo do artigo faz sentido
+- viés vem de onde?
+
+
+### Inferência Bayesiana Causal (Bea)
+- pq não precimos olhar para o PS
+- modelagem separada dos tratamentos (T-learnar)
+
+### Simulações (GUI)
+### Resultados do Artigo (Caio)
+
+
+$$
+ATE_{P, Y} = E \left[ Y | do(P = 1), X(s) \right] -  E\left[ Y | do(P = 0), X(s) \right]
+$$
+
+##
+##
+
+
+
+## Simulação do chapisqui lá
+
+$$Y_0(s) = \alpha_0 + \mathbf{X}(s)^{\top} \boldsymbol{\beta}_0 + \tilde{U}_{0,g(s)} + \epsilon_0(s)$$
+
+$$Y_1(s) = \alpha_1 + \mathbf{X}(s)^{\top} \boldsymbol{\beta}_1 + \tilde{U}_{1,g(s)} + \gamma_u \tilde{U}_{0,g(s)} + \epsilon_1(s)$$
+
+$$N_{0,g} \sim \text{Poisson}(|\mathcal{D}_g| \cdot \lambda_{0,g})$$
+
+$$N_{1,g} \sim \text{Poisson}(|\mathcal{D}_g| \cdot \lambda_{1,g})$$
+
+$$\log\{\lambda_{0,g}\} = \eta_0 + \mathbf{X}_g^{\top} \boldsymbol{\delta}_0 + \tilde{V}_{0,g} + \phi_0 \tilde{U}_{0,g} + \psi_{0,g}$$
+
+$$\log\{\lambda_{1,g}\} = \eta_1 + \mathbf{X}_g^{\top} \boldsymbol{\delta}_1 + \tilde{V}_{1,g} + \gamma_v \tilde{U}_{0,g} + \phi_1 \left(\tilde{U}_{1,g} + \gamma_u \tilde{U}_{0,g}\right) + \psi_{1,g}$$
+
+
+
+
+```{r}
+resolution = 4/20
+grid <- expand_grid(
+  x = seq(0, 4, by = resolution),
+  y = seq(0, 4, by = resolution)
+) |> mutate(g = as.character(1:n()))
+
+kappa <- .5
+sigma2 <- 1
+
+
+# Simulate Gaussian process spatial structure
+D <- as.matrix(dist(grid[, 1:2]))
+SigmaX <- sigma2 * matern(D, 0.05, kappa)
+X1 <- as.vector(rmvnorm(1, sigma = SigmaX))
+X2 <- as.vector(rmvnorm(1, sigma = SigmaX))
+
+X = cbind(X1, X2)
+
+rho <- 1
+
+## Y
+
+alpha0 = 2
+beta0 = as.matrix(c(1,1))
+delta0_st = as.matrix(c(1,1))
+
+
+alpha1 = 4
+beta1 = as.matrix(c(-1,-1))
+delta1_st = as.matrix(c(-1,-1))
+
+
+
+Sigma <- sigma2 * matern(D, rho, kappa)
+U0 <- as.vector(rmvnorm(1, sigma = Sigma))
+U1 <- as.vector(rmvnorm(1, sigma = Sigma))
+
+V0 <- as.vector(rmvnorm(1, sigma = Sigma))
+V1 <- as.vector(rmvnorm(1, sigma = Sigma))
+
+## LMC
+gamma_U = -0.5
+gamma_V = 0.5
+
+
+phi0 = 0
+phi1 = phi0*1.5
+
+tau0 = tau1 = tau_lambda0 = tau_lambda1 = 0.1
+```
+
+
+
+```{r}
+
+eta0 = 0.1
+
+loglambda_g0 = eta0 + X%*%(delta0_st + phi0*beta0) + V0 + phi0*U0 + rnorm(nrow(X), 0, tau_lambda0)
+
+mean(exp(loglambda_g0))
+
+
+```
+
+```{r}
+
+eta1 = 0.3
+
+loglambda_g1 = eta1 + X%*%(delta1_st + phi1*beta1) + V0 + gamma_V*V1+ phi1*(gamma_U*U0 + U1) + rnorm(nrow(grid), 0, tau_lambda1)
+```
+
+
+```{r}
+N_g0 = rpois(nrow(grid) , lambda = resolution*resolution*exp(loglambda_g0))
+N_g1 = rpois(nrow(grid) , lambda = resolution*resolution*exp(loglambda_g1))
+```
+
+
+```{r}
+n_amostra = sum(cbind(N_g0, N_g1))
+```
+
+```{r}
+
+dat <-
+grid |>
+  mutate(
+    `0` = N_g0, `1` = N_g1, X1 = X1, X2 = X2, 
+    U0, U1, V0, V1
+         )  |> 
+  pivot_longer(cols = c(`0`, `1`), names_to = 'politica', values_to = 'n') |> 
+  mutate(amostra = n) |> 
+  uncount(n) |> 
+  mutate(
+    politica = as.numeric(politica),
+    y0 = alpha0 + cbind(X1,X2) %*% beta0 + U0 + rnorm(n(), tau0), 
+    y1 = alpha1 + cbind(X1,X2) %*% beta1 + U1 + U0*gamma_U + rnorm(n(), tau1),
+    Y = y1 * politica + (1-politica)*y0
+    ) 
+```
+
+
+
+```{r}
+
+dat |> 
+
+```
+
+```{r}
+lm(Y ~ politica + X1 + X2, data = dat) |> summary()
+```
+```{r}
+```
+
+```{r}
+mean(
+  predict(lm(Y ~ X1 + X2, data = dat, subset = politica==1), dat) -   
+    predict(lm(Y ~ X1 + X2, data = dat, subset = politica==0), dat))
+```
+o
+```{r}
+coef(lm(Y ~ X1 + X2, data = dat, subset = politica==1))[1] - coef(lm(Y ~ X1 + X2, data = dat, subset = politica==0))[1] 
+```
+
+
+```{r}
+
+sampled_theoretical_ate = function(alpha0, alpha1, beta0, beta1, X, Sigma, replicates = 1000) {
+  replicate(replicates, {mean(alpha1 - alpha0 + X%*%(beta1 - beta0) +  as.vector(rmvnorm(n=1, sigma=Sigma)) - as.vector(rmvnorm(n=1, sigma=Sigma)))})
+}
+```
+
+
+```{r}
+t_sample = sampled_theoretical_ate(alpha0, alpha1, beta0, beta1, X, Sigma)
+```
+
+```{r}
+mean(t_sample)
+```
+
+```{r}
+dat
+```
+
+
+```{r}
+library(brms)
+```
+
+```{r}
+mdf = dat |> select( Y, amostra, politica, X1, X2, g, x, y ) |> 
+  transmute(Y1 = Y, 
+         Y0 = Y,
+         x_u_0 = x,
+         x_u_1 = x,
+         y_u_0 = y,
+         y_u_1 = y,
+         x_v_0 = x,
+         x_v_1 = x,
+         y_v_0 = y,
+         y_v_1 = y,
+         N0 = amostra, 
+         N1 = amostra
+         )
+
+dat |> 
+  transmute(Y, X1, X2, x, y, politica, g) |> View()
+
+```
+
+
+
+```{r}
+library(brms)
+library(tidyverse)
+
+# Define the two formulas
+bf_gaussian_a1 <- bf(Y | subset(politica == 1) ~ X1 + X2 + gp(x, y, cov='exponential'))
+bf_gaussian_a0 <- bf(Y0 | subset(politica == 0) ~ X1 + X2 + gp(x, y, cov='exponential'))
+bf_poisson <- bf(amostra ~ politica + X1 + X2 + gp(x, y, cov='exponential'))
+
+fit <- brm(
+  bf_gaussian_a1 + bf_gaussian_a0 + bf_poisson + set_rescor(FALSE),
+  data = mdf,
+  family = list(gaussian(), gaussian(), poisson()),
+  chains = 4,
+  iter = 2000,
+  warmup = 1000,
+  cores = 4,
+  seed = 123
+)
+
+# Check priors that were used
+prior_summary(fit)
+
+# Summary
+summary(fit)
+```
+
+```{r}
+drfit <- as_draws_df(fit)
+```
+
+
+```{r}
+mdf <- dat %>% 
+  select(Y, amostra, politica, X1, X2, g, x, y) %>% 
+  mutate(
+    # Separate observations by policy type
+    Y0 = if_else(politica == 0, Y, NA_real_),
+    Y1 = if_else(politica == 1, Y, NA_real_),
+    N0 = if_else(politica == 0, amostra, NA_real_),
+    N1 = if_else(politica == 1, amostra, NA_real_),
+    
+    # Spatial coordinates for continuous outcomes
+    x_point = x,
+    y_point = y,
+    
+    # Spatial coordinates for areal outcomes (area centroids?)
+    x_area = x,  # or aggregate these if different
+    y_area = y,
+    
+    # Area size (if needed for offset)
+    area_size = resolution*resolution  # or calculate actual area
+  )
+
+fit <- brm(
+  # Y0 equation: point level with spatial GP at areal level
+  bf(Y0 | subset(politica == 0) ~ 
+       X1 + X2 + gpu0,
+     gpu0 ~ gp(x_area, y_area, cov = "exponential"), nl = T) +
+  
+  # Y1 equation: point level with two spatial GPs at areal level and interaction parameter
+  bf(Y1 | subset(politica == 1) ~ 
+       X1 + X2 + gpu1 + gammau * gpu0,
+     gpu0 ~ gp(x_area, y_area, cov = "exponential"),
+     gpu1 ~ gp(x_area, y_area, cov = "exponential"),
+     gammau ~ 1,
+     nl = TRUE) +
+  
+  # N0 equation: areal level Poisson
+  bf(N0 | subset(politica == 0) ~ 
+       offset(log(area_size)) + X1 + X2 + 
+       gpv0 + phi0 * gpu0 + (1|g),
+     gpv0 ~ gp(x_area, y_area, cov = "exponential"),
+     gpu0 ~ gp(x_area, y_area, cov = "exponential"),
+     phi0 ~ 1,
+     nl = TRUE) +
+  
+  # N1 equation: areal level Poisson with shared GP and interaction
+  bf(N1 | subset(politica == 1) ~ 
+       offset(log(area_size)) + X1 + X2 + 
+       gpv1 + gammav * gpu0 + 
+       phi1 * (gpu1 + gammau * gpu0) + (1|g),
+     gpv1 ~ gp(x_area, y_area, cov = "exponential"),
+     gpu1 ~ gp(x_area, y_area, cov = "exponential"),
+     gpu0 ~ gp(x_area, y_area, cov = "exponential"),
+     gammav ~ 1,
+     phi1 ~ 1,
+     nl = TRUE) +
+  
+  set_rescor(FALSE),
+  data = mdf,
+  family = list(gaussian(), gaussian(), poisson(), poisson()),
+  prior = c(
+     set_prior("normal(0, 2)", class = "b", nlpar = "gammau"),
+     set_prior("normal(0, 2)", class = "b", nlpar = "gammav"),
+     set_prior("normal(0, 1)", class = "b", nlpar = "phi0"),
+     set_prior("normal(0, 1)", class = "b", nlpar = "phi1"),
+     set_prior("exponential(1)", class = "sd", group = "g")
+   ),
+  nl = TRUE,
+  chains = 4, iter = 2000, warmup = 1000
+)
+
+```
+
+
+
+
+
+
+```{r}
+fit <- brm(
+  # Y0 equation
+  bf(Y0 | subset(politica == 0) ~ 
+       X1 + X2 + gpu0,
+     gpu0 ~ gp(x_area, y_area, cov = "exponential")) +
+  
+  # Y1 equation
+  bf(Y1 | subset(politica == 1) ~ 
+       X1 + X2 + gpu1 + gammau * gpu0,
+     gpu0 ~ gp(x_area, y_area, cov = "exponential"),
+     gpu1 ~ gp(x_area, y_area, cov = "exponential")) +
+  
+  # N0 equation
+  bf(N0 | subset(politica == 0) ~ 
+       offset(log(area_size)) + X1 + X2 + 
+       gpv0 + phi0 * gpu0 + (1|g),
+     gpv0 ~ gp(x_area, y_area, cov = "exponential"),
+     gpu0 ~ gp(x_area, y_area, cov = "exponential")) +
+  
+  # N1 equation
+  bf(N1 | subset(politica == 1) ~ 
+       offset(log(area_size)) + X1 + X2 + 
+       gpv1 + gammav * gpu0 + 
+       phi1 * (gpu1 + gammau * gpu0) + (1|g),
+     gpv1 ~ gp(x_area, y_area, cov = "exponential"),
+     gpu1 ~ gp(x_area, y_area, cov = "exponential"),
+     gpu0 ~ gp(x_area, y_area, cov = "exponential")) +
+  
+  # Define shared non-linear parameters here
+  nlf(gammau ~ 1, 
+      gammav ~ 1, 
+      phi0 ~ 1, 
+      phi1 ~ 1) +
+  
+  set_rescor(FALSE),
+  data = mdf,
+  family = list(gaussian(), gaussian(), poisson(), poisson()),
+  prior = c(
+     set_prior("normal(0, 2)", class = "b", nlpar = "gammau"),
+     set_prior("normal(0, 2)", class = "b", nlpar = "gammav"),
+     set_prior("normal(0, 1)", class = "b", nlpar = "phi0"),
+     set_prior("normal(0, 1)", class = "b", nlpar = "phi1"),
+     set_prior("exponential(1)", class = "sd", group = "g")
+   ),
+  nl = TRUE,
+  chains = 4, iter = 2000, warmup = 1000
+)
+```
+
+```{r}
+fit <- brm(
+  # Y0 equation
+  bf(Y0 | subset(politica == 0) ~ 
+       X1 + X2 + gpu0,
+     gpu0 ~ gp(x_area, y_area, cov = "exponential")) +
+  
+  # Y1 equation
+  bf(Y1 | subset(politica == 1) ~ 
+       X1 + X2 + gpu1 + gammau * gpu0,
+     gpu0 ~ gp(x_area, y_area, cov = "exponential"),
+     gpu1 ~ gp(x_area, y_area, cov = "exponential"),
+     gammau ~ 1) +
+  
+  # N0 equation
+  bf(N0 | subset(politica == 0) ~ 
+       offset(log(area_size)) + X1 + X2 + 
+       gpv0 + phi0 * gpu0 + (1|g),
+     gpv0 ~ gp(x_area, y_area, cov = "exponential"),
+     phi0 ~ 1) +
+  
+  # N1 equation - don't redefine gpu0, gammau, just use them
+  bf(N1 | subset(politica == 1) ~ 
+       offset(log(area_size)) + X1 + X2 + 
+       gpv1 + gammav * gpu0 + 
+       phi1 * (gpu1 + gammau * gpu0) + (1|g),
+     gpv1 ~ gp(x_area, y_area, cov = "exponential"),
+     gpu1 ~ gp(x_area, y_area, cov = "exponential"),
+     gammav ~ 1,
+     phi1 ~ 1) +
+  
+  set_rescor(FALSE),
+  data = mdf,
+  family = list(gaussian(), gaussian(), poisson(), poisson()),
+  prior = c(
+     set_prior("normal(0, 2)", class = "b", nlpar = "gammau"),
+     set_prior("normal(0, 2)", class = "b", nlpar = "gammav"),
+     set_prior("normal(0, 1)", class = "b", nlpar = "phi0"),
+     set_prior("normal(0, 1)", class = "b", nlpar = "phi1"),
+     set_prior("exponential(1)", class = "sd", group = "g")
+   ),
+  nl = TRUE,
+  chains = 4, iter = 2000, warmup = 1000
+)
+```
+
+
+
+
+```{r}
+fit <- brm(
+  # Y0 equation
+  bf(Y0 | subset(politica == 0) ~ 
+       X1 + X2 + gpu0,
+     gpu0 ~ gp(x_area, y_area, cov = "exponential"),
+     nl = TRUE) +
+  
+  # Y1 equation
+  bf(Y1 | subset(politica == 1) ~ 
+       X1 + X2 + gpu1 + gammau * gpu0,
+     gpu0 ~ gp(x_area, y_area, cov = "exponential"),
+     gpu1 ~ gp(x_area, y_area, cov = "exponential"),
+     gammau ~ 1,
+     nl = TRUE) +
+  
+  # N0 equation
+  bf(N0 | subset(politica == 0) ~ 
+       offset(log(area_size)) + X1 + X2 + 
+       gpv0 + phi0 * gpu0 + (1|g),
+     gpv0 ~ gp(x_area, y_area, cov = "exponential"),
+     gpu0 ~ gp(x_area, y_area, cov = "exponential"),
+     phi0 ~ 1,
+     nl = TRUE) +
+  
+  # N1 equation
+  bf(N1 | subset(politica == 1) ~ 
+       offset(log(area_size)) + X1 + X2 + 
+       gpv1 + gammav * gpu0 + 
+       phi1 * (gpu1 + gammau * gpu0) + (1|g),
+     gpv1 ~ gp(x_area, y_area, cov = "exponential"),
+     gpu1 ~ gp(x_area, y_area, cov = "exponential"),
+     gpu0 ~ gp(x_area, y_area, cov = "exponential"),
+     gammau ~ 1,
+     gammav ~ 1,
+     phi1 ~ 1,
+     nl = TRUE) +
+  
+  set_rescor(FALSE),
+  data = mdf,
+  family = list(gaussian(), gaussian(), poisson(), poisson()),
+  prior = c(
+     set_prior("normal(0, 2)", class = "b", nlpar = "gammau"),
+     set_prior("normal(0, 2)", class = "b", nlpar = "gammav"),
+     set_prior("normal(0, 1)", class = "b", nlpar = "phi0"),
+     set_prior("normal(0, 1)", class = "b", nlpar = "phi1"),
+     set_prior("exponential(1)", class = "sd", group = "g")
+   ),
+  chains = 4, iter = 2000, warmup = 1000
+)
+```
+
+
+
+
+
+
+
+
+
+
+
+
+
